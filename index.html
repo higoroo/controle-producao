@@ -7023,7 +7023,7 @@ init();
 <script>
 (function(){
   var _fotoPend=null, _fotoDataURL=null, cfItens=[], GKEY=null;
-  var GEMINI_MODEL='gemini-3.8-flash'; // se a API reclamar do modelo, troque aqui pelo modelo de visão atual que o erro sugerir
+  var GEMINI_MODEL='gemini-flash-lite-latest'; // lite = mais rápido, sem "pensamento"; se der 404 o código tenta outros modelos sozinho
   var PROD_CONHECIDOS='Base, Miolo, A/W, ABS, Slim, XP, XG, Ipanema, Floripa, Viena, Mônaco, Áustria, Wood, Ripada, Mesa, Lâmpada, Cup40, Flo3M, Sky';
 
   window.abrirFotoLanc=function(){ var el=document.getElementById('foto-input'); if(el)el.click(); };
@@ -7054,8 +7054,9 @@ init();
 
   async function processarFoto(file,key){
     document.getElementById('foto-loading').classList.add('show');
+    var t0=Date.now();
     try{
-      var img=(typeof comprimirImagem==='function')? await comprimirImagem(file,1500,0.8) : file;
+      var img=(typeof comprimirImagem==='function')? await comprimirImagem(file,1200,0.8) : file;
       var dataURL=await fileToDataURL(img); _fotoDataURL=dataURL;
       var b64=dataURL.slice(dataURL.indexOf(',')+1);
       var mime=(dataURL.match(/^data:([^;]+)/)||[])[1]||'image/jpeg';
@@ -7063,6 +7064,8 @@ init();
       if(!itens||!itens.length) throw new Error('vazio');
       cfItens=itens.map(function(it,i){ var guess=String(it.produto||'').trim(); var m=matchProduto(guess); return {s:normSetor(it.setor), guess:guess, p:m, novo:0, novoNome:'', q:parseInt(it.qtd)||0, c:(it.confira||!m)?1:0, id:i}; }).filter(function(it){return it.q>0||it.guess});
       abrirConf();
+      var seg=Math.round((Date.now()-t0)/1000);
+      if(typeof toast==='function')toast('Lido em '+seg+'s'+(window.__GMODELO?(' · '+window.__GMODELO):''));
     }catch(e){
       console.warn('foto',e);
       toast('Não consegui ler a foto. Confira a chave ou tente de novo (ou use o manual).','erro');
@@ -7102,18 +7105,27 @@ init();
       'Retorne APENAS um array JSON. Cada item: {"setor": string, "produto": string, "qtd": inteiro, "confira": booleano}. '+
       'confira=true se tiver QUALQUER dúvida no número ou no nome; false se estiver claro. '+
       'Não invente itens. Linha ilegível: inclua com confira:true e seu melhor palpite.';
-    var url='https://generativelanguage.googleapis.com/v1beta/models/'+GEMINI_MODEL+':generateContent?key='+encodeURIComponent(key);
     var reqParts=[{text:prompt},{inline_data:{mime_type:mime,data:b64}}];
-    function callGemini(gen){ return fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({contents:[{parts:reqParts}],generationConfig:gen})}); }
-    // 1ª tentativa rápida: desliga o "pensamento" (que atrasa muito os modelos novos) e limita a saída
-    var r=await callGemini({temperature:0, responseMimeType:'application/json', maxOutputTokens:2048, thinkingConfig:{thinkingBudget:0}});
-    if(r.status===400){ r=await callGemini({temperature:0, responseMimeType:'application/json'}); } // modelo não aceitou a config extra -> tenta simples
-    if(!r.ok){ console.warn('gemini',r.status, await r.text()); throw new Error('api'); }
-    var d=await r.json();
-    var parts=(((d.candidates||[])[0]||{}).content||{}).parts;
-    var txt=parts&&parts[0]&&parts[0].text?parts[0].text:'';
-    var arr=JSON.parse(txt);
-    return Array.isArray(arr)?arr:(arr.itens||arr.items||arr.data||[]);
+    var MODELOS=[GEMINI_MODEL,'gemini-flash-latest','gemini-2.5-flash-lite','gemini-3.8-flash'];
+    function extrair(d){ var ps=(((d.candidates||[])[0]||{}).content||{}).parts||[]; return ps.map(function(p){return (p&&p.text)||''}).join('').trim(); }
+    function chamar(modelo,gen){
+      var url='https://generativelanguage.googleapis.com/v1beta/models/'+modelo+':generateContent?key='+encodeURIComponent(key);
+      return fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({contents:[{parts:reqParts}],generationConfig:gen})});
+    }
+    var genRapido={temperature:0, responseMimeType:'application/json', thinkingConfig:{thinkingBudget:0}};
+    var genSimples={temperature:0, responseMimeType:'application/json'};
+    for(var i=0;i<MODELOS.length;i++){
+      var r=await chamar(MODELOS[i],genRapido);
+      if(r.status===400){ r=await chamar(MODELOS[i],genSimples); } // config recusada -> mesmo modelo, simples
+      if(r.status===404){ console.warn('modelo inexistente:',MODELOS[i]); continue; } // tenta o próximo modelo
+      if(!r.ok){ console.warn('gemini '+r.status,(await r.text()).slice(0,160)); continue; }
+      var d=await r.json();
+      var txt=extrair(d);
+      if(!txt){ console.warn('vazio; finishReason',(((d.candidates||[])[0]||{}).finishReason)); continue; }
+      try{ var arr=JSON.parse(txt); window.__GMODELO=MODELOS[i]; return Array.isArray(arr)?arr:(arr.itens||arr.items||arr.data||[]); }
+      catch(e){ console.warn('json inválido:',txt.slice(0,160)); continue; }
+    }
+    throw new Error('api');
   }
 
   function abrirConf(){
