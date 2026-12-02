@@ -7143,7 +7143,6 @@ init();
     var lista=document.getElementById('cf-lista'); lista.innerHTML='';
     SETORES.forEach(function(s){
       var dd=cfItens.filter(function(it){return it.s===s});
-      if(!dd.length)return;
       var tot=dd.reduce(function(a,it){return a+(parseInt(it.q)||0)},0);
       var h=document.createElement('div'); h.className='sec-title'; h.style.margin='16px 0 8px';
       h.innerHTML=s+' <span style="color:var(--text3);letter-spacing:0;text-transform:none;font-weight:500">· '+tot+' pç</span>';
@@ -7169,10 +7168,11 @@ init();
         row.querySelector('.cf-rm').onclick=function(){ cfItens=cfItens.filter(function(x){return x.id!==it.id}); renderConf(); };
         lista.appendChild(row);
       });
+      var addS=document.createElement('button'); addS.className='cf-addbtn'; addS.type='button';
+      addS.innerHTML='<span style="color:var(--accent);font-weight:700">+</span> adicionar item em '+s;
+      addS.onclick=(function(setor){ return function(){ cfItens.push({s:setor,guess:'',p:'',novo:0,novoNome:'',q:1,c:0,id:'n'+Date.now()+Math.random().toString(36).slice(2,5)}); renderConf(); }; })(s);
+      lista.appendChild(addS);
     });
-    var add=document.createElement('button'); add.className='cf-addbtn'; add.type='button'; add.textContent='+ adicionar item que faltou';
-    add.onclick=function(){ cfItens.push({s:'Embalagem',q:1,p:'',c:0,id:'n'+Date.now()}); renderConf(); };
-    lista.appendChild(add);
     atualizarConf();
   }
   function atualizarConf(){
